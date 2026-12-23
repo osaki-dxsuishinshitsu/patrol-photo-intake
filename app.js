@@ -241,6 +241,14 @@
     return hit ? hit.label : '';
   }
 
+  // 自分の分の氏名(頭が立場の語 + 半角の空白)を画面に出すときは、頭の語を画面の名前に替える(送る値の氏名は token のまま。
+  // job-20261217-002 = 見え方だけ)。頭の語が token でなければそのまま
+  function staffNameLabel(config, token, name) {
+    var n = String(name || '');
+    var label = staffRoleLabel(config, token);
+    return token && label && n.indexOf(token + ' ') === 0 ? label + n.slice(token.length) : n;
+  }
+
   // 選ばれた実施者をその現場の一覧の並び順にそろえ、重複(同じ会社)と一覧外を落とす。
   // 一覧に無い会社(unlisted: true の 1 つ目)は最後に足す(会社名は前後の空白を除く。仕様 job-20261102-001 D136)
   // member = { company, role, name[, subCompany][, unlisted] }(name は立場が「その他」のときだけ、subCompany は
@@ -505,7 +513,8 @@
         errors.push({ field: 'roles', message: '「' + shown + '」で実施した人の氏名を入れてください' });
       } else if (m.role === config.otherRole && !isValidName(m.name)) {
         errors.push({ field: 'roles', message: withRole ?
-          '氏名は、頭に付ける立場(' + s.staffRole + ' と空白)を含めて ' + MAX_NAME + ' 文字までで、; | = / @ --- と URL は使えません' :
+          '氏名は ' + MAX_NAME + ' 文字までで、; | = / @ --- と URL は使えません(立場「' + (staffRoleLabel(config, s.staffRole) || s.staffRole) +
+          '」の方は、送るときに氏名の頭に付ける語と空白の ' + (s.staffRole.length + 1) + ' 文字も含めて数えます)' :
           '「' + shown + '」の氏名は ' + MAX_NAME + ' 文字までで、; | = / @ --- と URL は使えません(先頭に + - も使えません)' });
       }
     });
@@ -1029,6 +1038,7 @@
     staffName: staffName,
     displayCompany: displayCompany,
     staffRoleLabel: staffRoleLabel,
+    staffNameLabel: staffNameLabel,
     parseSiteParam: parseSiteParam,
     entryMode: entryMode,
     filterSites: filterSites,
@@ -1805,9 +1815,13 @@
     return errors;
   }
 
+  // 「実施した会社」の行。社員の自分の分(会社 = 自社・立場 = その他)の氏名の頭の語は画面の名前で出す(上の「立場」の行とそろえる・
+  // 送る値は token のまま = job-20261217-002)
   function membersText(members) {
     return members.map(function (m) {
-      return displayCompany(config, m.company) + (m.unlisted ? '(一覧に無い会社)' : '') + '(' + m.role + (m.role === config.otherRole ? ': ' + m.name : '') +
+      var self = state.who === 'self' && m.company === config.ownCompany && m.role === config.otherRole;
+      var name = self ? staffNameLabel(config, state.staffRole, m.name) : m.name;
+      return displayCompany(config, m.company) + (m.unlisted ? '(一覧に無い会社)' : '') + '(' + m.role + (m.role === config.otherRole ? ': ' + name : '') +
         (m.subCompany ? ': ' + m.subCompany : '') + ')';
     }).join('、');
   }
