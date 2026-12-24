@@ -278,6 +278,19 @@
     return out;
   }
 
+  // 2 社以上を選べる設定か。項目が無い・true 以外は 1 社だけ(古い config.js と混ざっても 2 社以上にしない。仕様 job-20261224-002)
+  function multipleCompanies(config) {
+    return config.multipleCompanies === true;
+  }
+
+  // 会社を選んだ後の実施者の一覧。row = { company, role, name[, unlisted] }(選んだばかりの空の行)。
+  // 1 社だけの設定では前の会社の行を丸ごと入れ替える(前の立場・氏名・会社名を残さない)。もう選んである会社なら何も変えない
+  function chooseCompany(config, members, row) {
+    var already = members.some(function (m) { return !!m.unlisted === !!row.unlisted && (row.unlisted || m.company === row.company); });
+    if (already) return members;
+    return multipleCompanies(config) ? members.concat([row]) : [row];
+  }
+
   // 会社名を比べる形(全角を半角にそろえ、空白をすべて除く。「(株)」と「（株）」を同じに見る。仕様 D136)
   function squashName(v) {
     return nfkc(v).replace(/\s+/g, '');
@@ -489,7 +502,9 @@
         errors.push({ field: 'companies', message: 'この現場の一覧に' + displayCompany(config, config.ownCompany) + 'がありません。担当に連絡してください' });
       }
     } else if (members.length === 0) {
-      errors.push({ field: 'companies', message: '実施した会社を 1 社以上選んでください' });
+      errors.push({ field: 'companies', message: multipleCompanies(config) ? '実施した会社を 1 社以上選んでください' : '実施した会社を選んでください' });
+    } else if (members.length > 1 && !multipleCompanies(config)) {
+      errors.push({ field: 'companies', message: '実施した会社は 1 社だけ選んでください' });
     } else if (members.length > MAX_COMPANIES) {
       errors.push({ field: 'companies', message: '会社は ' + MAX_COMPANIES + ' 社までにしてください' });
     }
@@ -970,6 +985,8 @@
     (config.sites || []).forEach(function (s) {
       if (!CODE_RE.test(s.code || '') || !CODE_RE.test(s.dept || '')) problems.push('sites:' + s.code);
     });
+    // 2 社以上を選べるかの切り替え(無くてもよい。仕様 job-20261224-002)
+    if (config.multipleCompanies !== undefined && typeof config.multipleCompanies !== 'boolean') problems.push('multipleCompanies');
     // 自社の文字(「自分が実施」の会社)は会社名と同じ決まり(仕様 D52)
     if (badCompanyText(config.ownCompany)) problems.push('ownCompany');
     // 自社の文字は写真ごとの会社の先頭の選択肢でもある(印を付けたコメントの決まりに合うこと。review engineer-R1-005)
@@ -1045,6 +1062,8 @@
     deptsOf: deptsOf,
     selfMembers: selfMembers,
     normalizeMembers: normalizeMembers,
+    multipleCompanies: multipleCompanies,
+    chooseCompany: chooseCompany,
     isValidName: isValidName,
     cleanComment: cleanComment,
     commentProblem: commentProblem,
@@ -1578,6 +1597,21 @@
     return null;
   }
 
+  // 会社の選択肢 1 つ(一覧の会社と「一覧に無い会社」で同じ部品)。1 社だけの設定では、同じ名前(name)の丸いボタン = 1 つの組にする
+  // (片方を選ぶともう片方が外れ、矢印のキーで移れる。組の名は枠の見出し「実施した会社」。仕様 job-20261224-002)
+  function companyInput(id, value) {
+    return el('input', multipleCompanies(config) ? { type: 'checkbox', id: id, value: value } : { type: 'radio', id: id, name: 'company', value: value });
+  }
+
+  // 会社の欄の見出しと、いっしょに回った会社の案内を、選べる数の設定に合わせる。
+  // 見出しの字は index.html と同じ(公開の直後に古い index.html と混ざっても、前の見出しを残さない)
+  function renderCompanyMode() {
+    var multi = multipleCompanies(config);
+    $('companies-box').querySelector('legend').textContent = multi ? '実施した会社(1 社以上)' : '実施した会社';
+    var each = $('company-each');
+    if (each) each.hidden = multi;
+  }
+
   // 選んだ現場の会社だけを出す。現場を変えたら、その現場に無い会社の選択は外す。
   // 会社を選ぶと、その会社で実施した人の立場を選ぶ欄が開く(「その他」のときだけ氏名の欄)
   function renderCompanies() {
@@ -1601,11 +1635,11 @@
       var wrap = el('div', { 'class': 'member' });
       var id = 'company-' + i;
       var label = el('label', { 'for': id, 'class': 'check' });
-      var input = el('input', { type: 'checkbox', id: id, value: c });
+      var input = companyInput(id, c);
       input.checked = !!member;
       input.addEventListener('change', function () {
         if (input.checked) {
-          state.members.push({ company: c, role: '', name: '' });
+          state.members = chooseCompany(config, state.members, { company: c, role: '', name: '' });
         } else {
           state.members = state.members.filter(function (m) { return m.unlisted || m.company !== c; });
         }
@@ -1691,17 +1725,18 @@
     var id = 'company-unlisted';
     var wrap = el('div', { 'class': 'member' });
     var label = el('label', { 'for': id, 'class': 'check' });
-    var input = el('input', { type: 'checkbox', id: id, value: '' });
+    var input = companyInput(id, '');
     input.checked = !!member;
     input.addEventListener('change', function () {
       if (input.checked) {
-        state.members.push({ company: '', role: '', name: '', unlisted: true });
+        state.members = chooseCompany(config, state.members, { company: '', role: '', name: '', unlisted: true });
       } else {
         state.members = state.members.filter(function (m) { return !m.unlisted; });
       }
       renderCompanies();
       refresh();
-      refocus(input.checked ? id + '-company' : id);
+      // 丸いボタンのときは選択肢に残す(矢印のキーで通り過ぎられるように)。四角の印のときは前と同じく会社名の欄へ
+      refocus(input.checked && multipleCompanies(config) ? id + '-company' : id);
     });
     label.appendChild(input);
     label.appendChild(el('span', null, '一覧に無い会社'));
@@ -2315,6 +2350,7 @@
     });
 
     initWho();
+    renderCompanyMode();
     renderSiteChoice();
     renderCompanies();
 

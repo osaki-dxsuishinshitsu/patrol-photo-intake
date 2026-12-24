@@ -66,7 +66,8 @@ input[type=file] { font-size: 16px; width: 100%; }
   border: 1px solid var(--border);
   border-radius: 6px;
 }
-.check input { width: 24px; height: 24px; }
+/* 長い会社名のときも丸・四角の印を縮めない(仕様 job-20261224-002) */
+.check input { width: 24px; height: 24px; flex: none; }
 
 button {
   font-size: 17px;
