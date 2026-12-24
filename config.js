@@ -116,7 +116,9 @@
       { code: 'P-60', dept: 'B-3' },
       { code: 'P-61', dept: 'B-3' },
       { code: 'P-62', dept: 'B-3' },
-      { code: 'P-63', dept: 'B-3' }
+      { code: 'P-63', dept: 'B-3' },
+      { code: 'P-64', dept: 'B-3' },
+      { code: 'P-65', dept: 'B-3' }
     ]
   };
 
